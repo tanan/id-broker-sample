@@ -1,0 +1,45 @@
+version: v1.3.1
+
+dsn: postgres://kratos:kratos@postgres:5432/kratos_db?sslmode=disable
+
+serve:
+  public:
+    base_url: http://localhost:4433/
+    cors:
+      enabled: true
+  admin:
+    base_url: http://localhost:4434/
+
+selfservice:
+  default_browser_return_url: http://localhost:3000/
+  allowed_return_urls:
+    - http://localhost:3000
+
+  methods:
+    password:
+      enabled: true
+    link:
+      enabled: false
+    code:
+      enabled: false
+
+  flows:
+    login:
+      ui_url: http://localhost:3000/login
+      lifespan: 10m
+    registration:
+      enabled: false  # Broker 経由で招待のみ
+    verification:
+      enabled: false
+    recovery:
+      enabled: false
+
+identity:
+  default_schema_id: default
+  schemas:
+    - id: default
+      url: file:///etc/config/kratos/identity.schema.json
+
+courier:
+  smtp:
+    connection_uri: smtps://test:test@mailslurper:1025/?skip_ssl_verify=true

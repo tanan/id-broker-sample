@@ -1,0 +1,41 @@
+version: v2.3.0
+
+dsn: postgres://hydra:hydra@postgres:5432/hydra_db?sslmode=disable
+
+serve:
+  public:
+    cors:
+      enabled: true
+      allowed_origins:
+        - http://localhost:3000
+      allowed_methods:
+        - GET
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+      allowed_headers:
+        - Authorization
+        - Content-Type
+  admin:
+    host: 0.0.0.0
+    port: 4445
+
+urls:
+  self:
+    issuer: http://localhost:4444
+  login: http://localhost:8080/login
+  consent: http://localhost:8080/consent
+  logout: http://localhost:3000/logout
+
+strategies:
+  access_token: opaque
+
+ttl:
+  access_token: 1h
+  refresh_token: 720h
+  id_token: 1h
+  auth_code: 10m
+
+oauth2:
+  expose_internal_errors: true

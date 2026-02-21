@@ -1,0 +1,65 @@
+sequenceDiagram
+    participant Browser
+    participant Hydra as Ory Hydra
+    participant Broker as ID Broker (Go API)
+    participant UI as Login UI (React)
+    participant ExtIdP as External IdP
+    participant Kratos as Ory Kratos
+    participant DB as Broker DB
+    participant RS as Resource Server (API)
+
+    Browser->>Hydra: /oauth2/auth
+    Hydra->>Broker: login_challenge
+
+    Broker->>Browser: 302 Redirect → /login?login_challenge=xxx
+
+    Browser->>UI: GET /login
+    UI-->>Browser: ログイン画面表示（email入力フォーム）
+
+    Browser->>UI: email入力 + 送信
+    UI->>Broker: POST /login (email + login_challenge)
+
+    Broker->>DB: email + tenant 判定
+    DB-->>Broker: user_id + kratos_user_id + status + auth_method
+
+    alt External IdP利用
+        Broker->>Browser: 302 Redirect → External IdP
+        Browser->>ExtIdP: 認証
+        ExtIdP-->>Browser: callback
+        Browser->>Broker: GET /callback
+
+        Broker->>Broker: external_sub 抽出
+        Broker->>DB: mapping検索
+
+        alt 初回Externalログイン
+            Broker->>DB: invited確認 + active更新 + 紐付け
+        end
+
+    else 内部認証（Kratos API）
+        UI->>Broker: POST /password-login (email + password + login_challenge)
+
+        Broker->>Kratos: パスワード検証(API Flow)
+        Kratos-->>Broker: session + kratos_user_id
+
+        Broker->>DB: kratos_user_id で user取得
+        DB-->>Broker: user_id + status
+
+        alt invited
+            Broker->>DB: status=active更新
+        end
+    end
+
+    Broker->>Hydra: accept_login_request(subject=user_id)
+
+    Hydra->>Broker: consent_challenge
+    Broker->>Hydra: accept_consent_request
+
+    Hydra-->>Browser: authorization code
+    Browser->>Hydra: token request
+    Hydra-->>Browser: access_token(id_token.sub=user_id)
+
+    Browser->>RS: API request(access_token)
+    RS->>Hydra: token introspection
+    Hydra-->>RS: sub=user_id
+
+    RS->>RS: RBAC / tenant認可

@@ -1,0 +1,24 @@
+# Go
+bin/
+*.exe
+*.test
+*.out
+
+# Node (TypeSpec)
+id-broker/spec/node_modules/
+id-broker/spec/tsp-output/
+
+# Generated (tracked selectively)
+# id-broker/spec/openapi.yaml は Git 管理する
+# internal/ogen/ の生成コードも Git 管理する
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Environment
+.env
+
+# OS
+.DS_Store

@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant Admin
+    participant App as SaaS Admin API
+    participant DB as Broker DB
+    participant Kratos as Ory Kratos
+
+    Admin->>App: Invite user with email and role
+    App->>App: Generate ULID user_id
+    App->>App: Resolve tenant_id
+
+    App->>Kratos: Create Identity with email tenant_id user_id
+    Kratos-->>App: Return kratos_user_id
+
+    App->>DB: Save user record
+    App->>DB: Save kratos_user_mapping with status invited
+
+    App-->>Admin: Invitation completed
