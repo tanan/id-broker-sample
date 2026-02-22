@@ -11,20 +11,22 @@ import (
 
 // Handler は ogen の Handler インターフェースを実装する。
 type Handler struct {
-	userService *service.UserService
-	authService *service.AuthService
+	userService    *service.UserService
+	authService    *service.AuthService
+	consentService *service.ConsentService
 }
 
 // NewHandler は新しい Handler を返す。
 //
 // Example:
 //
-//	h := handler.NewHandler(userService, authService)
+//	h := handler.NewHandler(userService, authService, consentService)
 //	srv, err := api.NewServer(h)
-func NewHandler(userService *service.UserService, authService *service.AuthService) *Handler {
+func NewHandler(userService *service.UserService, authService *service.AuthService, consentService *service.ConsentService) *Handler {
 	return &Handler{
-		userService: userService,
-		authService: authService,
+		userService:    userService,
+		authService:    authService,
+		consentService: consentService,
 	}
 }
 
@@ -79,13 +81,31 @@ func (h *Handler) CallbackHandleCallback(ctx context.Context, params api.Callbac
 	}, nil
 }
 
-// ConsentHandleConsent は Hydra consent 処理を行う (未実装)。
+// ConsentHandleConsent は Hydra consent 処理を行う。
 //
 // POST /consent
 func (h *Handler) ConsentHandleConsent(ctx context.Context, req *api.ConsentRequest) (api.ConsentHandleConsentRes, error) {
-	return &api.ConsentHandleConsentInternalServerError{
-		Error:   "not_implemented",
-		Message: "consent endpoint is not implemented yet",
+	out, err := h.consentService.HandleConsent(ctx, service.HandleConsentInput{
+		ConsentChallenge: req.GetConsentChallenge(),
+	})
+	if err != nil {
+		log.Printf("HandleConsent error: %v", err)
+
+		if errors.Is(err, service.ErrNotFound) {
+			return &api.ConsentHandleConsentNotFound{
+				Error:   "not_found",
+				Message: "user not found",
+			}, nil
+		}
+
+		return &api.ConsentHandleConsentInternalServerError{
+			Error:   "internal_error",
+			Message: err.Error(),
+		}, nil
+	}
+
+	return &api.ConsentResponse{
+		RedirectURL: out.RedirectURL,
 	}, nil
 }
 

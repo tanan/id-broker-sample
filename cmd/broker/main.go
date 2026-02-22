@@ -45,9 +45,10 @@ func main() {
 	// Service 初期化
 	userService := service.NewUserService(unitOfWork, kratosClient)
 	authService := service.NewAuthService(unitOfWork, kratosClient, hydraClient)
+	consentService := service.NewConsentService(unitOfWork, hydraClient)
 
 	// Handler 初期化
-	h := handler.NewHandler(userService, authService)
+	h := handler.NewHandler(userService, authService, consentService)
 
 	// ogen Server 作成
 	ogenServer, err := api.NewServer(h)
