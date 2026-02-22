@@ -71,13 +71,40 @@ func (h *Handler) HealthCheck(ctx context.Context) (*api.HealthResponse, error) 
 	}, nil
 }
 
-// CallbackHandleCallback は External IdP コールバックを処理する (未実装)。
+// CallbackHandleCallback は External IdP コールバックを処理する。
 //
-// GET /callback
+// GET /callback?code=xxx&state=xxx
+// 成功時は 302 リダイレクトで Hydra に戻す。
 func (h *Handler) CallbackHandleCallback(ctx context.Context, params api.CallbackHandleCallbackParams) (api.CallbackHandleCallbackRes, error) {
-	return &api.CallbackHandleCallbackInternalServerError{
-		Error:   "not_implemented",
-		Message: "callback endpoint is not implemented yet",
+	out, err := h.authService.HandleExternalCallback(ctx, service.HandleExternalCallbackInput{
+		Code:  params.Code,
+		State: params.State,
+	})
+	if err != nil {
+		log.Printf("HandleExternalCallback error: %v", err)
+
+		if errors.Is(err, service.ErrUnauthorized) {
+			return &api.CallbackHandleCallbackBadRequest{
+				Error:   "bad_request",
+				Message: "invalid or expired state parameter",
+			}, nil
+		}
+
+		if errors.Is(err, service.ErrNotFound) {
+			return &api.CallbackHandleCallbackNotFound{
+				Error:   "not_found",
+				Message: "user not found for external identity",
+			}, nil
+		}
+
+		return &api.CallbackHandleCallbackInternalServerError{
+			Error:   "internal_error",
+			Message: err.Error(),
+		}, nil
+	}
+
+	return &api.CallbackHandleCallbackFound{
+		Location: out.RedirectURL,
 	}, nil
 }
 

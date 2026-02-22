@@ -42,9 +42,13 @@ func main() {
 	// UnitOfWork 初期化
 	unitOfWork := uow.NewUnitOfWork(db)
 
+	// State エンコーダー初期化 (外部 IdP コールバック用 HMAC 署名鍵)
+	stateSecret := envOrDefault("STATE_SECRET", "default-dev-secret-change-in-production")
+	stateEncoder := service.NewStateEncoder(stateSecret)
+
 	// Service 初期化
 	userService := service.NewUserService(unitOfWork, kratosClient)
-	authService := service.NewAuthService(unitOfWork, kratosClient, hydraClient)
+	authService := service.NewAuthService(unitOfWork, kratosClient, hydraClient, stateEncoder)
 	consentService := service.NewConsentService(unitOfWork, hydraClient)
 
 	// Handler 初期化
