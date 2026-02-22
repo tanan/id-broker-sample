@@ -2,7 +2,8 @@
 
 ## 概要
 
-GORM を使った Repository 層を実装する。不要な抽象化を排除し、必要最小限の実装にする。
+GORM を使った Repository 層を実装する。UnitOfWork パターンでトランザクションを管理し、
+ドメインモデルを公開インターフェースとすることで Service 層から GORM 依存を排除する。
 
 ---
 
@@ -10,31 +11,48 @@ GORM を使った Repository 層を実装する。不要な抽象化を排除し
 
 ```
 id-broker/
-  model/
-    model.go                         # 5 GORM モデル + IdpConfig (JSONB)
   database/
     database.go                      # gorm.Open ラッパー
+    model/
+      users.gen.go                   # GORM 生成モデル (gentool)
+      tenants.gen.go
+      kratos_user_mapping.gen.go
+      user_roles.gen.go
+      external_idp_mapping.gen.go
     repository/
-      tenant_repo.go                 # FindByDomain
+      errors.go                      # ErrNotFound センチネルエラー
+      tenant_repo.go                 # FindByEmailDomain
       user_repo.go                   # Create, FindByID, FindByEmailAndTenant, UpdateStatus
       kratos_mapping_repo.go         # Create, FindByKratosUserID
       external_idp_mapping_repo.go   # Create, FindByProviderAndSub
       user_role_repo.go              # Create, FindByUserID
+    uow/
+      uow.go                        # UnitOfWork + RepositoryManager
+  domain/
+    model/
+      user.go                       # User エンティティ (集約ルート)
+      tenant.go                     # Tenant エンティティ
+      kratos_user_mapping.go        # KratosUserMapping 値オブジェクト
+      user_role.go                  # UserRole 値オブジェクト
+      external_idp_mapping.go       # ExternalIdpMapping 値オブジェクト
 ```
 
 ---
 
 ## 設計方針
 
-- **TxManager 不要**: GORM の `db.Transaction(func(tx *gorm.DB) error)` をサービス層で直接使用
-- **インターフェース不要**: Repository は concrete struct。サービス層で必要になった時にインターフェースを定義
-- **トランザクション**: サービス層が `tx` で新しい Repository インスタンスを生成する明示的パターン
+- **UnitOfWork パターン**: `uow.UnitOfWork` インターフェースでトランザクション境界を抽象化
+- **Repository インターフェース**: 全 Repository がインターフェースを定義。Service 層はインターフェースに依存
+- **ドメインモデル分離**: Repository の公開 API は `domain/model` を使用し、GORM モデル (`database/model`) は Repository 内部に隠蔽
+- **タイムスタンプ管理**: `CreatedAt`/`UpdatedAt` は Repository の Create 実装内で `time.Now()` を設定
 
 ---
 
 ## モデル定義
 
-`db/schema.sql` に対応する 5 struct + IdpConfig (JSONB):
+### GORM 生成モデル (`database/model/`)
+
+`gorm.io/gen` (gentool) で `db/schema.sql` から自動生成。GORM タグ付き。
 
 | Model | Table | PK |
 |-------|-------|----|
@@ -44,22 +62,33 @@ id-broker/
 | ExternalIdpMapping | external_idp_mapping | ID (BIGSERIAL) |
 | UserRole | user_roles | ID (BIGSERIAL) |
 
-- `IdpConfig` は `database/sql/driver.Valuer` + `Scanner` を実装して JSONB 対応
-- GORM タグで `column`, `primaryKey` を明示
+### ドメインモデル (`domain/model/`)
+
+インフラ非依存。GORM タグなし、`CreatedAt`/`UpdatedAt`/auto-increment `ID` を含まない。
+
+```go
+type User struct {
+    UserID   string
+    TenantID string
+    Email    string
+    Status   string
+}
+```
 
 ---
 
-## トランザクションパターン (Phase 4 での使用例)
+## UoW + トランザクションパターン (Phase 4 での使用例)
 
 ```go
-err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-    userRepo := repository.NewUserRepository(tx)
-    kratosRepo := repository.NewKratosUserMappingRepository(tx)
-    roleRepo := repository.NewUserRoleRepository(tx)
+// トランザクション外の読み取り
+repos := s.uow.NewRepositoryManager()
+tenant, err := repos.TenantRepo().FindByEmailDomain(ctx, domain)
 
-    if err := userRepo.Create(ctx, user); err != nil { return err }
-    if err := kratosRepo.Create(ctx, mapping); err != nil { return err }
-    return roleRepo.Create(ctx, role)
+// トランザクション内の書き込み
+err = s.uow.Do(ctx, func(ctx context.Context, repos uow.RepositoryManager) error {
+    if err := repos.UserRepo().Create(ctx, user); err != nil { return err }
+    if err := repos.KratosUserMappingRepo().Create(ctx, mapping); err != nil { return err }
+    return repos.UserRoleRepo().Create(ctx, role)
 })
 ```
 
@@ -82,8 +111,11 @@ func Open(dsn string) (*gorm.DB, error)
 
 ## 完了条件
 
-- [x] `id-broker/model/model.go` に全 GORM モデルが定義されている
+- [x] `id-broker/database/model/*.gen.go` に全 GORM モデルが生成されている
+- [x] `id-broker/domain/model/` にドメインモデルが定義されている
 - [x] `id-broker/database/database.go` に GORM 接続ラッパーがある
 - [x] `id-broker/database/repository/` 配下に 5 つの Repository 実装がある
+- [x] `id-broker/database/uow/uow.go` に UnitOfWork 実装がある
+- [x] Repository の公開 API がドメインモデルを使用している
 - [x] 全ファイルが `go build ./...` でコンパイル成功する
 - [x] `go vet ./...` でエラーがない

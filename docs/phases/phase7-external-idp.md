@@ -47,7 +47,7 @@ Phase 5 で External IdP にリダイレクトする際に `state` パラメー�
 
 ```go
 // State に含む情報
-// TenantDomain を使って FindByDomain で検索可能にする（TenantID ではなく Domain を格納）
+// TenantDomain を使って FindByEmailDomain で検索可能にする（TenantID ではなく Domain を格納）
 type CallbackState struct {
     LoginChallenge string `json:"lc"`
     TenantDomain   string `json:"td"`
@@ -60,7 +60,7 @@ type CallbackState struct {
 - 有効期限を設定する（10 分程度）
 - Nonce を含めてリプレイ攻撃を防ぐ
 
-### `internal/service/state.go`
+### `id-broker/service/state.go`
 
 ```go
 package service
@@ -76,7 +76,7 @@ import (
 )
 
 // CallbackState はコールバック時に復元する情報を保持する。
-// TenantDomain を使って FindByDomain で検索可能にする。
+// TenantDomain を使って FindByEmailDomain で検索可能にする。
 type CallbackState struct {
 	LoginChallenge string `json:"lc"`
 	TenantDomain   string `json:"td"`
@@ -158,7 +158,7 @@ func (e *StateEncoder) Decode(raw string) (*CallbackState, error) {
 
 ## 7-3. External IdP トークン交換
 
-### `internal/service/idp_client.go`
+### `id-broker/service/idp_client.go`
 
 ```go
 package service
@@ -172,7 +172,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tanan/id-broker-sample/internal/domain"
+	domainmodel "github.com/tanan/id-broker-sample/id-broker/domain/model"
 )
 
 // IdpTokenResponse は外部 IdP トークンエンドポイントのレスポンス。
@@ -189,7 +189,7 @@ type IdpUserInfo struct {
 }
 
 // ExchangeCodeForToken は authorization code をトークンに交換する。
-func ExchangeCodeForToken(ctx context.Context, cfg *domain.IdpConfig, code string) (*IdpTokenResponse, error) {
+func ExchangeCodeForToken(ctx context.Context, cfg *domainmodel.IdpConfig, code string) (*IdpTokenResponse, error) {
 	data := url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
@@ -258,7 +258,7 @@ func ParseIDToken(idToken string) (*IdpUserInfo, error) {
 
 ## 7-4. Auth Service に External Callback 処理を追加
 
-### `internal/service/auth_service.go` に追加
+### `id-broker/service/auth_service.go` に追加
 
 ```go
 // HandleExternalCallbackInput は HandleExternalCallback の入力。
@@ -290,7 +290,7 @@ func (s *AuthService) HandleExternalCallback(ctx context.Context, input HandleEx
 	}
 
 	// 2. テナント IdP 設定取得 (state には domain を格納している)
-	tenant, err := s.tenantRepo.FindByDomain(ctx, state.TenantDomain)
+	tenant, err := s.tenantRepo.FindByEmailDomain(ctx, state.TenantDomain)
 	if err != nil {
 		return nil, fmt.Errorf("find tenant: %w", err)
 	}
@@ -325,7 +325,7 @@ func (s *AuthService) HandleExternalCallback(ctx context.Context, input HandleEx
 		}
 
 		// マッピング作成
-		newMapping := &domain.ExternalIdpMapping{
+		newMapping := &domainmodel.ExternalIdpMapping{
 			UserID:      user.UserID,
 			Provider:    state.Provider,
 			ExternalSub: userInfo.Sub,
@@ -335,8 +335,8 @@ func (s *AuthService) HandleExternalCallback(ctx context.Context, input HandleEx
 		}
 
 		// ステータス更新
-		if user.Status == domain.UserStatusInvited {
-			if err := s.userRepo.UpdateStatus(ctx, user.UserID, domain.UserStatusActive); err != nil {
+		if user.Status == service.UserStatusInvited {
+			if err := s.userRepo.UpdateStatus(ctx, user.UserID, service.UserStatusActive); err != nil {
 				return nil, fmt.Errorf("update user status: %w", err)
 			}
 		}
@@ -362,7 +362,7 @@ func (s *AuthService) HandleExternalCallback(ctx context.Context, input HandleEx
 
 ## 7-5. Handler 実装
 
-### `internal/handler/handler.go` に追加
+### `id-broker/handler/handler.go` に追加
 
 ```go
 // CallbackHandleCallback は GET /callback を処理する。
@@ -391,7 +391,7 @@ Phase 5 で実装した `buildExternalIdpRedirectURL` を StateEncoder を使っ
 
 ```go
 // buildExternalIdpRedirectURL を更新
-func (s *AuthService) buildExternalIdpRedirectURL(cfg *domain.IdpConfig, loginChallenge, tenantDomain, provider string) (string, error) {
+func (s *AuthService) buildExternalIdpRedirectURL(cfg *domainmodel.IdpConfig, loginChallenge, tenantDomain, provider string) (string, error) {
 	state, err := s.stateEncoder.Encode(CallbackState{
 		LoginChallenge: loginChallenge,
 		TenantDomain:   tenantDomain,

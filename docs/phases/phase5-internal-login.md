@@ -60,7 +60,7 @@ Broker → UI: 200 { redirect_url }
 
 ## 5-3. Hydra クライアント実装
 
-### `internal/hydra/client.go`
+### `id-broker/hydra/client.go`
 
 ```go
 package hydra
@@ -73,7 +73,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/tanan/id-broker-sample/internal/domain"
+	domainmodel "github.com/tanan/id-broker-sample/id-broker/domain/model"
 )
 
 // Client は Ory Hydra Admin API のクライアント。
@@ -97,7 +97,7 @@ func NewClient(adminURL string) *Client {
 // GetLoginRequest は login_challenge から Login Request 情報を取得する。
 //
 // Hydra Admin API `GET /admin/oauth2/auth/requests/login` を呼び出す。
-func (c *Client) GetLoginRequest(ctx context.Context, challenge string) (*domain.HydraLoginRequest, error) {
+func (c *Client) GetLoginRequest(ctx context.Context, challenge string) (*domainmodel.HydraLoginRequest, error) {
 	u := fmt.Sprintf("%s/admin/oauth2/auth/requests/login?challenge=%s",
 		c.adminURL, url.QueryEscape(challenge))
 
@@ -125,7 +125,7 @@ func (c *Client) GetLoginRequest(ctx context.Context, challenge string) (*domain
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 
-	return &domain.HydraLoginRequest{
+	return &domainmodel.HydraLoginRequest{
 		Challenge: result.Challenge,
 		Subject:   result.Subject,
 		Skip:      result.Skip,
@@ -181,7 +181,7 @@ func (c *Client) AcceptLoginRequest(ctx context.Context, challenge, subject stri
 
 ## 5-4. Kratos パスワード検証の追加
 
-### `internal/kratos/client.go` に追加
+### `id-broker/kratos/client.go` に追加
 
 ```go
 // VerifyPassword は Kratos の Login Flow API でパスワードを検証する。
@@ -262,7 +262,7 @@ func (c *Client) VerifyPassword(ctx context.Context, email, password string) (st
 
 ## 5-5. Auth Service 実装
 
-### `internal/service/auth_service.go`
+### `id-broker/service/auth_service.go`
 
 ```go
 package service
@@ -273,7 +273,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/tanan/id-broker-sample/internal/domain"
+	domainmodel "github.com/tanan/id-broker-sample/id-broker/domain/model"
 )
 
 // AuthService は認証フローのビジネスロジックを提供する。
@@ -345,7 +345,7 @@ func (s *AuthService) DetermineAuthMethod(ctx context.Context, input DetermineAu
 
 	// 3. テナント判定
 	emailDomain := extractEmailDomain(input.Email)
-	tenant, err := s.tenantRepo.FindByDomain(ctx, emailDomain)
+	tenant, err := s.tenantRepo.FindByEmailDomain(ctx, emailDomain)
 	if err != nil {
 		return nil, fmt.Errorf("resolve tenant: %w", err)
 	}
@@ -412,8 +412,8 @@ func (s *AuthService) PasswordLogin(ctx context.Context, input PasswordLoginInpu
 		return nil, fmt.Errorf("find user: %w", err)
 	}
 
-	if user.Status == domain.UserStatusInvited {
-		if err := s.userRepo.UpdateStatus(ctx, user.UserID, domain.UserStatusActive); err != nil {
+	if user.Status == service.UserStatusInvited {
+		if err := s.userRepo.UpdateStatus(ctx, user.UserID, service.UserStatusActive); err != nil {
 			return nil, fmt.Errorf("update user status: %w", err)
 		}
 	}
@@ -460,7 +460,7 @@ func buildExternalIdpRedirectURL(cfg *domain.IdpConfig, loginChallenge string) s
 
 ## 5-6. Handler 実装
 
-### `internal/handler/handler.go` に追加
+### `id-broker/handler/handler.go` に追加
 
 ```go
 // LoginDetermineAuthMethod は POST /login を処理する。

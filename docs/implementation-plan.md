@@ -27,27 +27,40 @@ id-broker-sample/
 ├── cmd/
 │   └── broker/
 │       └── main.go               # エントリポイント
-├── internal/
-│   ├── ogen/                     # ogen 生成コード (generate.go でトリガー)
-│   ├── handler/
-│   │   └── handler.go            # ogen Handler インターフェース実装
-│   ├── service/
-│   │   ├── interfaces.go         # Repository/Client インターフェース定義
-│   │   ├── auth_service.go       # ログインフロー制御
-│   │   ├── user_service.go       # ユーザー招待・ステータス管理
-│   │   └── consent_service.go    # Consent 処理
-│   ├── repository/
-│   │   ├── tenant_repo.go
-│   │   ├── user_repo.go
-│   │   ├── kratos_mapping_repo.go
-│   │   ├── external_idp_mapping_repo.go
-│   │   └── user_role_repo.go
+├── id-broker/
+│   ├── database/
+│   │   ├── database.go           # gorm.Open ラッパー
+│   │   ├── model/
+│   │   │   └── *.gen.go          # GORM 生成モデル (gentool)
+│   │   ├── repository/
+│   │   │   ├── errors.go         # ErrNotFound センチネルエラー
+│   │   │   ├── tenant_repo.go
+│   │   │   ├── user_repo.go
+│   │   │   ├── kratos_mapping_repo.go
+│   │   │   ├── external_idp_mapping_repo.go
+│   │   │   └── user_role_repo.go
+│   │   └── uow/
+│   │       └── uow.go            # UnitOfWork + RepositoryManager
 │   ├── domain/
-│   │   └── models.go             # ドメインモデル (User, Tenant, etc.)
+│   │   └── model/
+│   │       ├── user.go           # User エンティティ (集約ルート)
+│   │       ├── tenant.go         # Tenant エンティティ
+│   │       ├── kratos_user_mapping.go
+│   │       ├── user_role.go
+│   │       └── external_idp_mapping.go
+│   ├── handler/
+│   │   ├── handler.go            # ogen Handler インターフェース実装
+│   │   └── generated/            # ogen 生成コード (DO NOT EDIT)
+│   ├── service/
+│   │   ├── user_service.go       # ユーザー招待・ステータス管理
+│   │   ├── auth_service.go       # ログインフロー制御 (Phase 5)
+│   │   └── consent_service.go    # Consent 処理 (Phase 6)
 │   ├── kratos/
 │   │   └── client.go             # Ory Kratos API クライアント
-│   └── hydra/
-│       └── client.go             # Ory Hydra Admin API クライアント
+│   ├── hydra/
+│   │   └── client.go             # Ory Hydra Admin API クライアント (Phase 5)
+│   └── spec/
+│       └── openapi.yaml          # API spec
 ├── db/
 │   └── schema.sql                # psqldef 用 DDL (全テーブル定義)
 ├── docker/
@@ -177,15 +190,17 @@ CREATE TABLE user_roles (
 
 ## Phase 3: Repository 層
 
-pgx/v5 を使った直接 SQL による CRUD 実装。
+GORM を使った Repository 層 + UnitOfWork パターン。
 
-- `tenant_repo.go`: `FindByEmailDomain(domain) → Tenant`
+- `tenant_repo.go`: `FindByEmailDomain(domain) → *domainmodel.Tenant`
 - `user_repo.go`: `Create`, `FindByID`, `FindByEmailAndTenant`, `UpdateStatus`
-- `kratos_mapping_repo.go`: `Create`, `FindByKratosUserID`, `FindByUserID`
+- `kratos_mapping_repo.go`: `Create`, `FindByKratosUserID`
 - `external_idp_mapping_repo.go`: `Create`, `FindByProviderAndSub`
 - `user_role_repo.go`: `Create`, `FindByUserID`
 
-全リポジトリは `interfaces.go` にインターフェースを定義し、mock 生成可能にする。
+全リポジトリはインターフェースを定義し、公開 API は `domain/model` を使用。
+GORM モデル (`database/model`) は Repository 内部に隠蔽。
+`database/uow/uow.go` で UnitOfWork + RepositoryManager を提供。
 
 ---
 
@@ -202,9 +217,9 @@ pgx/v5 を使った直接 SQL による CRUD 実装。
    - `user_roles` 作成
 
 ### 実装ファイル
-- `internal/handler/handler.go` → `AdminInvite()` メソッド
-- `internal/service/user_service.go` → `InviteUser()` ビジネスロジック
-- `internal/kratos/client.go` → `CreateIdentity()` Kratos API 呼び出し
+- `id-broker/handler/handler.go` → `AdminInviteUser()` メソッド
+- `id-broker/service/user_service.go` → `InviteUser()` ビジネスロジック
+- `id-broker/kratos/client.go` → `CreateIdentity()` Kratos API 呼び出し
 
 ---
 
@@ -226,8 +241,8 @@ pgx/v5 を使った直接 SQL による CRUD 実装。
 5. Hydra `accept_login_request(subject=user_id)` → リダイレクト URL 返却
 
 ### 実装ファイル
-- `internal/service/auth_service.go` → `DetermineAuthMethod()`, `PasswordLogin()`
-- `internal/hydra/client.go` → `GetLoginRequest()`, `AcceptLoginRequest()`
+- `id-broker/service/auth_service.go` → `DetermineAuthMethod()`, `PasswordLogin()`
+- `id-broker/hydra/client.go` → `GetLoginRequest()`, `AcceptLoginRequest()`
 
 ---
 
@@ -240,8 +255,8 @@ pgx/v5 を使った直接 SQL による CRUD 実装。
 4. Hydra `accept_consent_request` にカスタムクレーム (tenant_id, roles) を含めて送信
 
 ### 実装ファイル
-- `internal/service/consent_service.go` → `HandleConsent()`
-- `internal/hydra/client.go` → `GetConsentRequest()`, `AcceptConsentRequest()`
+- `id-broker/service/consent_service.go` → `HandleConsent()`
+- `id-broker/hydra/client.go` → `GetConsentRequest()`, `AcceptConsentRequest()`
 
 ---
 
@@ -256,8 +271,8 @@ pgx/v5 を使った直接 SQL による CRUD 実装。
 6. Hydra `accept_login_request(subject=user_id)` → リダイレクト
 
 ### 実装ファイル
-- `internal/service/auth_service.go` → `HandleExternalCallback()`
-- `internal/handler/handler.go` → `Callback()` メソッド
+- `id-broker/service/auth_service.go` → `HandleExternalCallback()`
+- `id-broker/handler/handler.go` → `CallbackHandleCallback()` メソッド
 
 ---
 
@@ -309,7 +324,7 @@ Phase 1 (基盤) → Phase 2 (Docker+DB) → Phase 3 (Repository)
 | 判断 | 理由 |
 |------|------|
 | ULID (UUID ではなく) | 時刻ソート可能、生成に協調不要 |
-| pgx/v5 (ORM ではなく) | 直接 SQL 制御、psqldef との親和性 |
+| GORM (gentool で生成) | 型安全なモデル生成、マイグレーション親和性 |
 | ogen (手書きルーティングではなく) | 型安全、コンパイル時検証、リフレクション不要 |
 | TypeSpec (手書き OpenAPI ではなく) | 簡潔な DSL、エラーが起きにくい |
 | psqldef (マイグレーションファイルではなく) | 宣言的スキーマ、差分ベース、順序管理不要 |

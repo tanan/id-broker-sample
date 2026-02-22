@@ -44,7 +44,7 @@ Broker → Browser: 200 { redirect_url }
 
 ## 6-2. Hydra クライアント追加
 
-### `internal/hydra/client.go` に追加
+### `id-broker/hydra/client.go` に追加
 
 ```go
 // GetConsentRequest は consent_challenge から Consent Request 情報を取得する。
@@ -139,7 +139,7 @@ func (c *Client) AcceptConsentRequest(ctx context.Context, challenge string, gra
 
 ## 6-3. Consent Service 実装
 
-### `internal/service/consent_service.go`
+### `id-broker/service/consent_service.go`
 
 ```go
 package service
@@ -242,7 +242,7 @@ func (s *ConsentService) HandleConsent(ctx context.Context, input HandleConsentI
 
 ## 6-4. Handler 実装
 
-### `internal/handler/handler.go` に追加
+### `id-broker/handler/handler.go` に追加
 
 ```go
 // ConsentHandleConsent は POST /consent を処理する。

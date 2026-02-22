@@ -33,9 +33,9 @@
 
 ### モック生成
 
-`go.uber.org/mock` を使い、`internal/service/interfaces.go` のインターフェースからモックを生成する。
+`go.uber.org/mock` を使い、`id-broker/service/interfaces.go` のインターフェースからモックを生成する。
 
-### `internal/service/mock_generate.go`
+### `id-broker/service/mock_generate.go`
 
 ```go
 package service
@@ -46,7 +46,7 @@ package service
 ### テストファイル構成
 
 ```
-internal/service/
+id-broker/service/
 ├── interfaces.go
 ├── mock_interfaces.go          # mockgen 生成
 ├── auth_service.go
@@ -57,7 +57,7 @@ internal/service/
 └── consent_service_test.go     # ConsentService テスト
 ```
 
-### `internal/service/user_service_test.go`
+### `id-broker/service/user_service_test.go`
 
 ```go
 package service
@@ -68,7 +68,7 @@ import (
 	"testing"
 
 	"go.uber.org/mock/gomock"
-	"github.com/tanan/id-broker-sample/internal/domain"
+	domainmodel "github.com/tanan/id-broker-sample/id-broker/domain/model"
 )
 
 func TestUserService_InviteUser(t *testing.T) {
@@ -95,8 +95,8 @@ func TestUserService_InviteUser(t *testing.T) {
 	t.Run("正常系: ユーザー招待が成功する", func(t *testing.T) {
 		// Arrange
 		mockTenantRepo.EXPECT().
-			FindByDomain(ctx, "internal.example.com").
-			Return(&domain.Tenant{
+			FindByEmailDomain(ctx, "internal.example.com").
+			Return(&domainmodel.Tenant{
 				TenantID:   "tenant-001",
 				Domain:     "internal.example.com",
 				AuthMethod: "internal",
@@ -137,14 +137,14 @@ func TestUserService_InviteUser(t *testing.T) {
 		if output.TenantID != "tenant-001" {
 			t.Errorf("expected tenant-001, got %s", output.TenantID)
 		}
-		if output.Status != domain.UserStatusInvited {
+		if output.Status != domainmodel.UserStatusInvited {
 			t.Errorf("expected invited, got %s", output.Status)
 		}
 	})
 
 	t.Run("異常系: テナントが見つからない", func(t *testing.T) {
 		mockTenantRepo.EXPECT().
-			FindByDomain(ctx, "unknown.example.com").
+			FindByEmailDomain(ctx, "unknown.example.com").
 			Return(nil, fmt.Errorf("tenant not found"))
 
 		_, err := svc.InviteUser(ctx, InviteUserInput{
@@ -159,8 +159,8 @@ func TestUserService_InviteUser(t *testing.T) {
 
 	t.Run("異常系: Kratos Identity 作成失敗", func(t *testing.T) {
 		mockTenantRepo.EXPECT().
-			FindByDomain(ctx, "internal.example.com").
-			Return(&domain.Tenant{
+			FindByEmailDomain(ctx, "internal.example.com").
+			Return(&domainmodel.Tenant{
 				TenantID: "tenant-001",
 				Domain:   "internal.example.com",
 			}, nil)
@@ -181,7 +181,7 @@ func TestUserService_InviteUser(t *testing.T) {
 }
 ```
 
-### `internal/service/auth_service_test.go`
+### `id-broker/service/auth_service_test.go`
 
 ```go
 package service
@@ -192,7 +192,7 @@ import (
 	"testing"
 
 	"go.uber.org/mock/gomock"
-	"github.com/tanan/id-broker-sample/internal/domain"
+	domainmodel "github.com/tanan/id-broker-sample/id-broker/domain/model"
 )
 
 func TestAuthService_DetermineAuthMethod(t *testing.T) {
@@ -211,14 +211,14 @@ func TestAuthService_DetermineAuthMethod(t *testing.T) {
 	t.Run("正常系: internal テナントの場合", func(t *testing.T) {
 		mockHydraClient.EXPECT().
 			GetLoginRequest(ctx, "challenge-001").
-			Return(&domain.HydraLoginRequest{
+			Return(&domainmodel.HydraLoginRequest{
 				Challenge: "challenge-001",
 				Skip:      false,
 			}, nil)
 
 		mockTenantRepo.EXPECT().
-			FindByDomain(ctx, "internal.example.com").
-			Return(&domain.Tenant{
+			FindByEmailDomain(ctx, "internal.example.com").
+			Return(&domainmodel.Tenant{
 				TenantID:   "tenant-001",
 				AuthMethod: "internal",
 			}, nil)
@@ -242,7 +242,7 @@ func TestAuthService_DetermineAuthMethod(t *testing.T) {
 	t.Run("正常系: skip=true の場合", func(t *testing.T) {
 		mockHydraClient.EXPECT().
 			GetLoginRequest(ctx, "challenge-skip").
-			Return(&domain.HydraLoginRequest{
+			Return(&domainmodel.HydraLoginRequest{
 				Challenge: "challenge-skip",
 				Subject:   "user-001",
 				Skip:      true,
@@ -290,20 +290,20 @@ func TestAuthService_PasswordLogin(t *testing.T) {
 
 		mockKratosMappingRepo.EXPECT().
 			FindByKratosUserID(ctx, "kratos-001").
-			Return(&domain.KratosUserMapping{
+			Return(&domainmodel.KratosUserMapping{
 				UserID:       "user-001",
 				KratosUserID: "kratos-001",
 			}, nil)
 
 		mockUserRepo.EXPECT().
 			FindByID(ctx, "user-001").
-			Return(&domain.User{
+			Return(&domainmodel.User{
 				UserID: "user-001",
-				Status: domain.UserStatusInvited,
+				Status: domainmodel.UserStatusInvited,
 			}, nil)
 
 		mockUserRepo.EXPECT().
-			UpdateStatus(ctx, "user-001", domain.UserStatusActive).
+			UpdateStatus(ctx, "user-001", domainmodel.UserStatusActive).
 			Return(nil)
 
 		mockHydraClient.EXPECT().
@@ -342,7 +342,7 @@ func TestAuthService_PasswordLogin(t *testing.T) {
 }
 ```
 
-### `internal/service/consent_service_test.go`
+### `id-broker/service/consent_service_test.go`
 
 ```go
 package service
@@ -352,7 +352,7 @@ import (
 	"testing"
 
 	"go.uber.org/mock/gomock"
-	"github.com/tanan/id-broker-sample/internal/domain"
+	domainmodel "github.com/tanan/id-broker-sample/id-broker/domain/model"
 )
 
 func TestConsentService_HandleConsent(t *testing.T) {
@@ -369,7 +369,7 @@ func TestConsentService_HandleConsent(t *testing.T) {
 	t.Run("正常系: カスタムクレーム付きで consent accept", func(t *testing.T) {
 		mockHydraClient.EXPECT().
 			GetConsentRequest(ctx, "consent-001").
-			Return(&domain.HydraConsentRequest{
+			Return(&domainmodel.HydraConsentRequest{
 				Challenge:      "consent-001",
 				Subject:        "user-001",
 				RequestedScope: []string{"openid", "offline"},
@@ -377,7 +377,7 @@ func TestConsentService_HandleConsent(t *testing.T) {
 
 		mockUserRepo.EXPECT().
 			FindByID(ctx, "user-001").
-			Return(&domain.User{
+			Return(&domainmodel.User{
 				UserID:   "user-001",
 				TenantID: "tenant-001",
 				Email:    "user@example.com",
@@ -385,7 +385,7 @@ func TestConsentService_HandleConsent(t *testing.T) {
 
 		mockUserRoleRepo.EXPECT().
 			FindByUserID(ctx, "user-001").
-			Return([]*domain.UserRole{
+			Return([]domainmodel.UserRole{
 				{UserID: "user-001", Role: "admin"},
 				{UserID: "user-001", Role: "member"},
 			}, nil)
@@ -427,7 +427,7 @@ github.com/testcontainers/testcontainers-go v0.34.0
 github.com/testcontainers/testcontainers-go/modules/postgres v0.34.0
 ```
 
-### `internal/repository/testhelper_test.go`
+### `id-broker/database/repository/testhelper_test.go`
 
 ```go
 package repository_test
@@ -486,7 +486,7 @@ func setupTestDB(t *testing.T) (*pgxpool.Pool, func()) {
 }
 ```
 
-### `internal/repository/tenant_repo_test.go`
+### `id-broker/database/repository/tenant_repo_test.go`
 
 ```go
 package repository_test
@@ -495,10 +495,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/tanan/id-broker-sample/internal/repository"
+	"github.com/tanan/id-broker-sample/id-broker/database/repository"
 )
 
-func TestTenantRepo_FindByDomain(t *testing.T) {
+func TestTenantRepo_FindByEmailDomain(t *testing.T) {
 	pool, cleanup := setupTestDB(t)
 	defer cleanup()
 
@@ -516,7 +516,7 @@ func TestTenantRepo_FindByDomain(t *testing.T) {
 	repo := repository.NewTenantRepo(pool)
 
 	t.Run("正常系: ドメインでテナントを取得", func(t *testing.T) {
-		tenant, err := repo.FindByDomain(ctx, "test.example.com")
+		tenant, err := repo.FindByEmailDomain(ctx, "test.example.com")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -529,7 +529,7 @@ func TestTenantRepo_FindByDomain(t *testing.T) {
 	})
 
 	t.Run("異常系: 存在しないドメイン", func(t *testing.T) {
-		_, err := repo.FindByDomain(ctx, "notfound.example.com")
+		_, err := repo.FindByEmailDomain(ctx, "notfound.example.com")
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
@@ -537,7 +537,7 @@ func TestTenantRepo_FindByDomain(t *testing.T) {
 }
 ```
 
-### `internal/repository/user_repo_test.go`
+### `id-broker/database/repository/user_repo_test.go`
 
 ```go
 package repository_test
@@ -546,8 +546,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/tanan/id-broker-sample/internal/domain"
-	"github.com/tanan/id-broker-sample/internal/repository"
+	domainmodel "github.com/tanan/id-broker-sample/id-broker/domain/model"
+	"github.com/tanan/id-broker-sample/id-broker/database/repository"
 )
 
 func TestUserRepo_CRUD(t *testing.T) {
@@ -568,11 +568,11 @@ func TestUserRepo_CRUD(t *testing.T) {
 	repo := repository.NewUserRepo(pool)
 
 	t.Run("Create + FindByID", func(t *testing.T) {
-		user := &domain.User{
+		user := &domainmodel.User{
 			UserID:   "user-001",
 			TenantID: "tenant-001",
 			Email:    "user@test.example.com",
-			Status:   domain.UserStatusInvited,
+			Status:   domainmodel.UserStatusInvited,
 		}
 		if err := repo.Create(ctx, user); err != nil {
 			t.Fatalf("failed to create user: %v", err)
@@ -598,7 +598,7 @@ func TestUserRepo_CRUD(t *testing.T) {
 	})
 
 	t.Run("UpdateStatus", func(t *testing.T) {
-		err := repo.UpdateStatus(ctx, "user-001", domain.UserStatusActive)
+		err := repo.UpdateStatus(ctx, "user-001", domainmodel.UserStatusActive)
 		if err != nil {
 			t.Fatalf("failed to update status: %v", err)
 		}
@@ -607,7 +607,7 @@ func TestUserRepo_CRUD(t *testing.T) {
 		if err != nil {
 			t.Fatalf("failed to find user: %v", err)
 		}
-		if found.Status != domain.UserStatusActive {
+		if found.Status != domainmodel.UserStatusActive {
 			t.Errorf("expected active, got %s", found.Status)
 		}
 	})
@@ -721,24 +721,24 @@ go test -v -tags=e2e ./test/e2e/...
 ```makefile
 # ── Test ────────────────────────────────────────────────
 test:
-	go test -v -race ./internal/...
+	go test -v -race ./id-broker/...
 
 test-unit:
-	go test -v -race -short ./internal/service/...
+	go test -v -race -short ./id-broker/service/...
 
 test-integration:
-	go test -v -race ./internal/repository/...
+	go test -v -race ./id-broker/database/repository/...
 
 test-e2e:
 	go test -v -tags=e2e ./test/e2e/...
 
 test-coverage:
-	go test -v -race -coverprofile=coverage.out ./internal/...
+	go test -v -race -coverprofile=coverage.out ./id-broker/...
 	go tool cover -html=coverage.out -o coverage.html
 
 # ── Mock Generation ─────────────────────────────────────
 generate-mocks:
-	go generate ./internal/service/...
+	go generate ./id-broker/service/...
 ```
 
 ---
@@ -786,11 +786,11 @@ issues:
 
 | パッケージ | カバレッジ目標 | 備考 |
 |-----------|-------------|------|
-| `internal/service/` | 80% 以上 | ビジネスロジックの中核 |
-| `internal/repository/` | 70% 以上 | CRUD の基本パスをカバー |
-| `internal/handler/` | 60% 以上 | ogen 生成型の変換中心 |
-| `internal/kratos/` | 50% 以上 | 外部 API クライアント |
-| `internal/hydra/` | 50% 以上 | 外部 API クライアント |
+| `id-broker/service/` | 80% 以上 | ビジネスロジックの中核 |
+| `id-broker/database/repository/` | 70% 以上 | CRUD の基本パスをカバー |
+| `id-broker/handler/` | 60% 以上 | ogen 生成型の変換中心 |
+| `id-broker/kratos/` | 50% 以上 | 外部 API クライアント |
+| `id-broker/hydra/` | 50% 以上 | 外部 API クライアント |
 
 ---
 
@@ -818,7 +818,7 @@ jobs:
           go-version: '1.23'
       - run: go fmt ./... && git diff --exit-code
       - run: golangci-lint run ./...
-      - run: go test -v -race -coverprofile=coverage.out ./internal/...
+      - run: go test -v -race -coverprofile=coverage.out ./id-broker/...
       - uses: codecov/codecov-action@v4
         with:
           file: coverage.out
@@ -828,7 +828,7 @@ jobs:
 
 ## 完了条件
 
-- [ ] `go generate ./internal/service/...` でモックが生成される
+- [ ] `go generate ./id-broker/service/...` でモックが生成される
 - [ ] `make test-unit` で Service 層の全テストが pass する
 - [ ] `make test-integration` で Repository 層の全テストが pass する (testcontainers 要 Docker)
 - [ ] `make test-e2e` で E2E テストが pass する (Docker Compose 要起動)
